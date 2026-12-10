@@ -1,0 +1,12 @@
+# build output (tools/build.sh)
+/build/
+# the test game folder tools/run.sh makes: game files, Wine prefix, logs
+/game/
+# third-party binaries used only for test runs (tools/run.sh), not ours to ship
+/deps/widescreenfix/
+# what the mod writes beside itself when run from the repo
+treadmill.log
+treadmill_progress.txt
+__pycache__/
+*.pyc
+*.png

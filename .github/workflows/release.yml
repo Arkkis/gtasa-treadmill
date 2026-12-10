@@ -1,0 +1,80 @@
+# Builds the mod and publishes a GitHub release on every push to master that changes code.
+# The version follows semver from the commit subjects since the last tag (tools/next-version.sh):
+# "feat:" -> minor, "type!:" or "BREAKING CHANGE" -> major, anything else -> patch.
+name: release
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'helper/**'
+      - 'dist/**'
+      - 'deps/**'
+      - 'tools/build.sh'
+      - '.gitmodules'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# one release at a time, in push order, so two pushes never pick the same version
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install LLVM (clang-cl, lld-link, llvm-lib)
+        run: |
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh
+          echo "$(ls -d /usr/lib/llvm-* | sort -V | tail -1)/bin" >> "$GITHUB_PATH"
+
+      # the MSVC headers and libraries tools/build.sh cross-compiles against, fetched by msvc-wine (several GB: cached)
+      - name: Make /opt/msvc writable for the cache
+        run: sudo mkdir -p /opt/msvc && sudo chown "$USER" /opt/msvc
+
+      - name: Cache MSVC SDK
+        id: msvc-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/msvc
+          key: msvc-x86-v1
+
+      - name: Download MSVC SDK
+        if: steps.msvc-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/mstorsjo/msvc-wine /tmp/msvc-wine
+          /tmp/msvc-wine/vsdownload.py --accept-license --architecture x86 --dest /opt/msvc
+          /tmp/msvc-wine/install.sh /opt/msvc
+
+      - name: Version
+        id: version
+        run: echo "version=$(tools/next-version.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: tools/build.sh
+
+      - name: Package
+        run: |
+          v=${{ steps.version.outputs.version }}
+          d=treadmill-$v
+          mkdir -p "$d/scripts"
+          cp build/treadmill.asi build/treadmill_sensor dist/treadmill.ini dist/treadmill_routes.txt "$d/scripts/"
+          cp README.md LICENSE "$d/"
+          zip -r "$d.zip" "$d"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.version.outputs.version }}
+          gh release create "v$v" "treadmill-$v.zip" --target "$GITHUB_SHA" --title "v$v" --generate-notes
