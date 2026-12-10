@@ -52,6 +52,7 @@ jobs:
       - name: Download MSVC SDK
         if: steps.msvc-cache.outputs.cache-hit != 'true'
         run: |
+          sudo apt-get install -y msitools
           git clone --depth 1 https://github.com/mstorsjo/msvc-wine /tmp/msvc-wine
           /tmp/msvc-wine/vsdownload.py --accept-license --architecture x86 --dest /opt/msvc
           /tmp/msvc-wine/install.sh /opt/msvc
